@@ -106,6 +106,8 @@ in
 
         misc = {
           focus_on_activate = true,
+          -- keep the fullscreen/maximized state when cycling focus (SUPER+TAB)
+          on_focus_under_fullscreen = 1,
         },
 
         decoration = {
@@ -125,7 +127,11 @@ in
       hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5, bezier = "ease" })
 
       -- Window rules
-      hl.window_rule({ name = "kitty-opacity", match = { class = "^(kitty)$" }, opacity = 0.9 })
+      hl.window_rule({ name = "kitty-opacity",     match = { class = "^(kitty)$" },          opacity = 0.9 })
+      hl.window_rule({ name = "pavucontrol",       match = { class = "^(pavucontrol)$" },    float = true })
+      hl.window_rule({ name = "blueman-manager",   match = { class = "^(blueman-manager)$" }, float = true })
+      hl.window_rule({ name = "mpv-float",         match = { class = "^(mpv)$" },            float = true, size = "934 525", center = true })
+      hl.window_rule({ name = "emulator-ws2",      match = { class = "^(Emulator)$" },       workspace = 2 })
 
       -- Keybindings
       local mainMod = "SUPER"
@@ -153,8 +159,8 @@ in
       hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("light -U 20"))
       hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("light -A 20"))
       hl.bind("XF86AudioMute",         hl.dsp.exec_cmd("pamixer -t"))
-      hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("pamixer -d 10"))
-      hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("pamixer -i 10"))
+      hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("pamixer -d 5"))
+      hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("pamixer -i 5"))
       hl.bind("XF86AudioPlay",         hl.dsp.exec_cmd("playerctl play-pause"))
       hl.bind("XF86AudioPause",        hl.dsp.exec_cmd("playerctl play-pause"))
       hl.bind("XF86AudioNext",         hl.dsp.exec_cmd("playerctl next"))

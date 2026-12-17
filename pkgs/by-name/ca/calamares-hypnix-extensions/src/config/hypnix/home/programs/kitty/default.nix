@@ -21,6 +21,10 @@ font_size 14.0
 # Window padding
 window_padding_width 10
 
+# Hyprland reports tiled windows as maximized, so kitty's saved window state
+# can make every new instance open maximized instead of tiled.
+remember_window_size no
+
 # The basic colors
 foreground              #CDD6F4
 background              #1E1E2E

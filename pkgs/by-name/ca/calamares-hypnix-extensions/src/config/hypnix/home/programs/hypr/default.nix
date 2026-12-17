@@ -161,8 +161,20 @@ in
       hl.bind("XF86AudioPrev",         hl.dsp.exec_cmd("playerctl previous"))
       hl.bind("XF86Close",             hl.dsp.window.close())
 
-      -- Cycle through windows (also in floating workspaces)
-      hl.bind(mainMod .. " + Tab", hl.dsp.window.cycle_next())
+      -- Monocle ignores hl.dsp.window.cycle_next(); it needs the layout
+      -- dispatcher instead. Also, the Lua option for reversing is `next = false`.
+      local function cycle_window(next)
+        local ws = hl.get_active_special_workspace() or hl.get_active_workspace()
+        local layout = (ws and ws.tiled_layout) or hl.get_config("general:layout")
+        if layout == "monocle" then
+          hl.dispatch(hl.dsp.layout(next and "cyclenext" or "cycleprev"))
+        else
+          hl.dispatch(hl.dsp.window.cycle_next({ next = next }))
+        end
+      end
+
+      hl.bind(mainMod .. " + Tab",         function() cycle_window(true) end)
+      hl.bind(mainMod .. " + SHIFT + Tab", function() cycle_window(false) end)
 
       -- Move focus with mainMod + arrow keys
       hl.bind(mainMod .. " + left",  hl.dsp.focus({ direction = "left" }))

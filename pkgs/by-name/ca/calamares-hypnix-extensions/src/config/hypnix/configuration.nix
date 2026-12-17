@@ -10,6 +10,7 @@
     ./packages-user.nix
     ./programs.nix
     ./displaymanager.nix
+    ./modules/channels.nix
     ./modules/hypnix.nix
   ];
 

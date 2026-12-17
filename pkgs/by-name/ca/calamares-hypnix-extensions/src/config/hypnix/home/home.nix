@@ -33,6 +33,8 @@
     
     dunst
     pavucontrol
+    libnotify # notify-send, used by notification scripts
+    pulseaudio # paplay, sound player for notification scripts
     sqlite
     waypaper
 
@@ -48,7 +50,10 @@
     mpc
     tty-clock
     eza
-    btop
+    (btop.override {
+      cudaSupport = true; # NVIDIA: adds /run/opengl-driver/lib (NVML lib) to RPATH
+      rocmSupport = true; # AMD:    adds librocm_smi64.so to RPATH
+    })
     tokyonight-gtk-theme
     dconf
     pipewire

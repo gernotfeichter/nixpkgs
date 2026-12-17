@@ -13,10 +13,10 @@ in
     enable = lib.mkEnableOption "Alp PAM configuration";
 
     keyFile = lib.mkOption {
-      type = lib.types.path;
+      type = lib.types.str;
       description = ''
-        Path to a local file containing the secret key.
-        This file should be outside the Nix store.
+        Absolute path to a local file containing the secret key.
+        This file must not be in the Nix store and must be readable at activation time.
       '';
     };
 

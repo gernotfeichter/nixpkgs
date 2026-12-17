@@ -43,6 +43,10 @@ in
       hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
       hl.monitor({ output = "DP-5", mode = "1920x2160@59", position = "0x0", scale = 1 })
       hl.monitor({ output = "DP-4", mode = "1920x2160@59", position = "1920x0", scale = 1 })
+      -- Audio-only HDMI output: disabling the monitor also drops its ELD, so
+      -- the PipeWire/ALSA HDMI sink disappears. Mirroring keeps the connector
+      -- active (and the audio sink alive) without adding a third screen.
+      hl.monitor({ output = "HDMI-A-1", mode = "preferred", mirror = "DP-5" })
 
       -- Cursor
       hl.config({
@@ -231,7 +235,7 @@ in
       hl.bind(mainMod .. " + CTRL + right", hl.dsp.exec_cmd("hyprctl dispatch resizeactive 5% 0%"))
       hl.bind(mainMod .. " + CTRL + up",    hl.dsp.exec_cmd("hyprctl dispatch resizeactive 0% -5%"))
       hl.bind(mainMod .. " + CTRL + down",  hl.dsp.exec_cmd("hyprctl dispatch resizeactive 0% 5%"))
-      hl.bind(mainMod .. " + CTRL + plus",  hl.dsp.window.float({ action = "toggle" }))
+      hl.bind(mainMod .. " + CTRL + plus",  hl.dsp.exec_cmd("hypr-mst-span"))
     '' + (lib.optionalString isLiveCD ''
       hl.on("hyprland.start", function()
         hl.exec_cmd("sudo -E calamares")

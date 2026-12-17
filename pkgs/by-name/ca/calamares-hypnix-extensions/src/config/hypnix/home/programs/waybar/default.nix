@@ -134,6 +134,7 @@
       settings = [{
         "layer" = "top";
         "position" = "top";
+        "on-sigusr2" = "hide";
         modules-left = [
           "custom/launcher"
           "custom/cava-internal"

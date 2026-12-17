@@ -145,8 +145,20 @@ in
       -- Switch keyboard layouts
       hl.bind(mainMod .. " + SPACE", hl.dsp.exec_cmd("hyprctl switchxkblayout teclado-gamer-husky-blizzard next"))
 
-      hl.bind("Print",        hl.dsp.exec_cmd([[grim -g "$(slurp)" - | wl-copy]]))
-      hl.bind("SHIFT + Print", hl.dsp.exec_cmd([[grim -g "$(slurp)"]]))
+      hl.bind("Print", hl.dsp.exec_cmd([[
+        mkdir -p "$HOME/Pictures/Screenshots" &&
+        f="$HOME/Pictures/Screenshots/screenshot-$(date +%Y%m%d-%H%M%S).png" &&
+        grim -g "$(slurp)" "$f" &&
+        wl-copy < "$f" &&
+        dunstify -i "$f" "Screenshot saved & copied" "$f"
+      ]]))
+      hl.bind("SHIFT + Print", hl.dsp.exec_cmd([[
+        mkdir -p "$HOME/Pictures/Screenshots" &&
+        f="$HOME/Pictures/Screenshots/screenshot-$(date +%Y%m%d-%H%M%S).png" &&
+        grim -g "$(slurp)" "$f" &&
+        wl-copy < "$f" &&
+        dunstify -i "$f" "Screenshot saved & copied" "$f"
+      ]]))
 
       -- Functional keybinds
       hl.bind("XF86AudioMicMute",      hl.dsp.exec_cmd("pamixer --default-source -t"))

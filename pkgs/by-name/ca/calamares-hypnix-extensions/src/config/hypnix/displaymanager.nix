@@ -6,7 +6,8 @@
       user = "${config.hypnix.standardUser}";
     };
     defaultSession = "hyprland";
-    dms-greeter = {
+    # Renamed from dms-greeter in NixOS 26.11.
+    dux-greeter = {
       enable = true;
       compositor.name = "hyprland";
     };

@@ -1,221 +1,216 @@
-{ config, lib, pkgs, osConfig, isLiveCD, ... }:
+{ config, lib, pkgs, osConfig ? null, isLiveCD ? false, ... }:
 
+let
+  defaultXkb = {
+    layout = "us";
+    variant = "";
+    options = "";
+  };
+  xkb =
+    if osConfig == null then
+      defaultXkb
+    else
+      let
+        configured = osConfig.services.xserver.xkb or { };
+        layout = configured.layout or "";
+      in {
+        layout = if layout == "" || layout == "custom" then "us" else layout;
+        variant = configured.variant or "";
+        options = configured.options or "";
+      };
+in
 {
   home.packages = with pkgs; [
     waybar
   ];
 
-  #test later systemd.user.targets.hyprland-session.Unit.Wants = [ "xdg-desktop-autostart.target" ];
+  # Hyprland 0.57+ uses a Lua config (hyprland.lua) by default.
+  # Remove any stale generated hyprlang config to avoid confusion.
+  home.activation.removeHyprlandAutogenConf = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    conf="$HOME/.config/hypr/hyprland.conf"
+    rm -f "$conf"
+  '';
+
   wayland.windowManager.hyprland = {
     enable = true;
     systemd.enable = true;
-    configType = "hyprlang";
-    #plugins = [
-    #  pkgs.hyprlandPlugins.hyprgrass
-    #];
-    #nvidiaPatches = true;
+    configType = "lua";
     extraConfig = ''
-    # Docu
-    # See https://wiki.hyprland.org/Configuring/ for options used in this file!
+      -- Docu
+      -- See https://wiki.hyprland.org/Configuring/ for options used in this file!
 
-    # Monitor
-    monitor=,preferred,auto,1
-    monitor=DP-5,1920x2160@59,0x0,1
-    monitor=DP-4,1920x2160@59,1920x0,1
+      -- Monitors
+      hl.monitor({ output = "", mode = "preferred", position = "auto", scale = 1 })
+      hl.monitor({ output = "DP-5", mode = "1920x2160@59", position = "0x0", scale = 1 })
+      hl.monitor({ output = "DP-4", mode = "1920x2160@59", position = "1920x0", scale = 1 })
 
-    # Fix slow startup
-    #exec-once ${pkgs.systemd}/bin/systemctl --user import-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
-    #exec-once dbus-update-activation-environment --systemd DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
+      -- Cursor
+      hl.config({
+        cursor = {
+          no_hardware_cursors = true,
+        },
+      })
 
-    # Autostart
-    exec-once = hyprctl setcursor Bibata-Modern-Classic 24
-    exec-once = dunst
-    exec-once = nm-app
-    exec-once = blueman-applet
-    exec-once = hyprpaper
-    source = ~/.config/hypr/colors
-    exec-once = pkill waybar & sleep 0.5 && waybar
-    exec-once = ${pkgs.wlsunset}/bin/wlsunset -l 47.0 -L 15.4
-    #exec-once = hyprctl plugin load $#{pkgs.hyprlandPlugins.hyprgrass}/lib/libhyprgrass.so
+      -- Autostart
+      hl.on("hyprland.start", function()
+        hl.exec_cmd("hyprctl setcursor Bibata-Modern-Classic 24")
+        hl.exec_cmd("dunst")
+        hl.exec_cmd("nm-applet --indicator")
+        hl.exec_cmd("blueman-applet")
+        hl.exec_cmd("hyprpaper")
+        hl.exec_cmd("pkill waybar & sleep 0.5 && waybar")
+        hl.exec_cmd("${pkgs.wlsunset}/bin/wlsunset -l 47.0 -L 15.4")
+      end)
 
-    # Input config
-    input {
-        kb_layout = ${let l = osConfig.services.xserver.xkb.layout; in if l == "" || l == "custom" then "us" else l}
-        ${lib.optionalString (osConfig.services.xserver.xkb.variant != "") "kb_variant = ${osConfig.services.xserver.xkb.variant}"}
-        touchpad {
-            natural_scroll = false
-        }
-    }
+      -- Input config
+      hl.config({
+        input = {
+          kb_layout = ${builtins.toJSON xkb.layout},
+          kb_variant = ${builtins.toJSON xkb.variant},
+          kb_options = ${builtins.toJSON xkb.options},
+          follow_mouse = 1,
+          touchpad = {
+            natural_scroll = false,
+          },
+        },
+      })
 
-    # hyprgrass touchscreen
-    plugin {
-      gestures {
-        workspace_swipe = false
-      }
-      touch_gestures {
-        # swipe 1 finger right from left edge
-        hyprgrass-bind = , edge:l:r, killactive
+      -- hyprgrass touchscreen
+      hl.config({
+        plugin = {
+          gestures = {
+            workspace_swipe = false,
+          },
+          touch_gestures = {
+            hyprgrass_bind = {
+              { ", edge:l:r, killactive" },
+              { ", edge:d:u, fullscreenstate, 1" },
+              { ", swipe:2:l, cyclenext" },
+              { ", swipe:2:r, cyclenext, prev" },
+            },
+          },
+        },
+      })
 
-        # swipe 1 finger up from bottom edge
-        hyprgrass-bind = , edge:d:u, fullscreenstate, 1
+      hl.config({
+        general = {
+          layout = "dwindle",
+          gaps_in = 5,
+          gaps_out = 20,
+          border_size = 2,
+          col = {
+            active_border = { colors = { "rgba(33ccffee)", "rgba(00ff99ee)" }, angle = 45 },
+            inactive_border = "rgba(595959aa)",
+          },
+        },
 
-        # swipe 2 fingers left
-        hyprgrass-bind = , swipe:2:l, cyclenext
+        misc = {
+          focus_on_activate = true,
+        },
 
-        # swipe 3 fingers right
-        hyprgrass-bind = , swipe:2:r, cyclenext, prev
-      }
-    }
+        decoration = {
+          rounding = 0,
+        },
 
-    general {
+        animations = {
+          enabled = true,
+        },
+      })
 
-        gaps_in = 5
-        gaps_out = 20
-        border_size = 2
-        col.active_border = rgba(33ccffee) rgba(00ff99ee) 45deg
-        col.inactive_border = rgba(595959aa)
+      hl.curve("ease", { type = "bezier", points = { {0.4, 0.02}, {0.21, 1} } })
+      hl.animation({ leaf = "windows",    enabled = true, speed = 3.5, bezier = "ease", style = "slide" })
+      hl.animation({ leaf = "windowsOut", enabled = true, speed = 3.5, bezier = "ease", style = "slide" })
+      hl.animation({ leaf = "border",     enabled = true, speed = 6,   bezier = "default" })
+      hl.animation({ leaf = "fade",       enabled = true, speed = 3,   bezier = "ease" })
+      hl.animation({ leaf = "workspaces", enabled = true, speed = 3.5, bezier = "ease" })
 
-    }
+      -- Window rules
+      hl.window_rule({ name = "kitty-opacity", match = { class = "^(kitty)$" }, opacity = 0.9 })
 
-    misc {
-        focus_on_activate = true
-    }
+      -- Keybindings
+      local mainMod = "SUPER"
 
-    decoration {
+      hl.bind(mainMod .. " + plus",       hl.dsp.window.fullscreen({ mode = "fullscreen" }))
+      hl.bind(mainMod .. " + ALT + plus", hl.dsp.window.fullscreen_state({ internal = 0, client = 2 }))
+      hl.bind(mainMod .. " + B",          hl.dsp.exec_cmd("killall -SIGUSR1 -r waybar"))
+      hl.bind(mainMod .. " + minus",      hl.dsp.exec_cmd("hyprctl dispatch movetoworkspacesilent 10"))
 
-        rounding = 0
-    }
+      hl.bind(mainMod .. " + RETURN",     hl.dsp.exec_cmd("kitty"))
+      hl.bind("F4",                       hl.dsp.window.close())
+      hl.bind("ALT_L + F4",               hl.dsp.window.close())
+      hl.bind(mainMod .. " + M",          hl.dsp.exit())
+      hl.bind(mainMod .. " + F",          hl.dsp.window.float({ action = "toggle" }))
+      hl.bind(mainMod .. " + SUPER_L",    hl.dsp.exec_cmd("rofi -show drun || pkill rofi"), { release = true })
 
-    animations {
-        enabled = yes
+      -- Switch keyboard layouts
+      hl.bind(mainMod .. " + SPACE", hl.dsp.exec_cmd("hyprctl switchxkblayout teclado-gamer-husky-blizzard next"))
 
-        bezier = ease,0.4,0.02,0.21,1
+      hl.bind("Print",        hl.dsp.exec_cmd([[grim -g "$(slurp)" - | wl-copy]]))
+      hl.bind("SHIFT + Print", hl.dsp.exec_cmd([[grim -g "$(slurp)"]]))
 
-        animation = windows, 1, 3.5, ease, slide
-        animation = windowsOut, 1, 3.5, ease, slide
-        animation = border, 1, 6, default
-        animation = fade, 1, 3, ease
-        animation = workspaces, 1, 3.5, ease
-    }
+      -- Functional keybinds
+      hl.bind("XF86AudioMicMute",      hl.dsp.exec_cmd("pamixer --default-source -t"))
+      hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("light -U 20"))
+      hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("light -A 20"))
+      hl.bind("XF86AudioMute",         hl.dsp.exec_cmd("pamixer -t"))
+      hl.bind("XF86AudioLowerVolume",  hl.dsp.exec_cmd("pamixer -d 10"))
+      hl.bind("XF86AudioRaiseVolume",  hl.dsp.exec_cmd("pamixer -i 10"))
+      hl.bind("XF86AudioPlay",         hl.dsp.exec_cmd("playerctl play-pause"))
+      hl.bind("XF86AudioPause",        hl.dsp.exec_cmd("playerctl play-pause"))
+      hl.bind("XF86AudioNext",         hl.dsp.exec_cmd("playerctl next"))
+      hl.bind("XF86AudioPrev",         hl.dsp.exec_cmd("playerctl previous"))
+      hl.bind("XF86Close",             hl.dsp.window.close())
 
-    #master {
-    #    new_is_master = yes
-    #}
+      -- Cycle through windows (also in floating workspaces)
+      hl.bind(mainMod .. " + Tab", hl.dsp.window.cycle_next())
 
+      -- Move focus with mainMod + arrow keys
+      hl.bind(mainMod .. " + left",  hl.dsp.focus({ direction = "left" }))
+      hl.bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }))
+      hl.bind(mainMod .. " + up",    hl.dsp.focus({ direction = "up" }))
+      hl.bind(mainMod .. " + down",  hl.dsp.focus({ direction = "down" }))
 
+      -- Move windows with mainMod + ALT_L + arrow keys
+      hl.bind(mainMod .. " + ALT + left",  hl.dsp.window.move({ direction = "left" }))
+      hl.bind(mainMod .. " + ALT + right", hl.dsp.window.move({ direction = "right" }))
+      hl.bind(mainMod .. " + ALT + up",    hl.dsp.window.move({ direction = "up" }))
+      hl.bind(mainMod .. " + ALT + down",  hl.dsp.window.move({ direction = "down" }))
 
-    # window rules
-    windowrule = opacity 0.9, match:class ^(kitty)$
+      -- Switch workspaces with mainMod + [0-9]
+      for i = 1, 10 do
+        local key = tostring(i % 10)
+        hl.bind(mainMod .. " + " .. key,         hl.dsp.focus({ workspace = i }))
+        hl.bind(mainMod .. " + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }))
+      end
 
+      -- Scroll through existing workspaces with mainMod + scroll
+      hl.bind(mainMod .. " + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
+      hl.bind(mainMod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
 
-    # keybindings
-    $mainMod = SUPER
-    bind = $mainMod, plus, fullscreen, 0
-    bind = $mainMod_Alt_L, plus, fullscreenstate, 1
-    bind = $mainMod, B, exec, killall -SIGUSR1 -r waybar
-    bind = $mainMod, minus, movetoworkspacesilent, 10
+      -- Move window to other monitor
+      hl.bind(mainMod .. " + SHIFT + left",  hl.dsp.exec_cmd("hyprctl dispatch movewindow mon:1"))
+      hl.bind(mainMod .. " + SHIFT + right", hl.dsp.exec_cmd("hyprctl dispatch movewindow mon:0"))
 
-    #bind = $mainMod, RETURN, exec, cool-retro-term-zsh
-    bind = $mainMod, RETURN, exec, kitty
-    bind = , F4, killactive,
-    bind = ALT_L, F4, killactive,
-    bind = $mainMod, M, exit,
-    bind = $mainMod, F, togglefloating,
-    bindr= $mainMod, SUPER_L, exec, rofi -show drun || pkill rofi
+      -- Move/resize windows with mainMod + LMB/RMB and dragging
+      hl.bind(mainMod .. " + mouse:272", hl.dsp.window.drag(),   { mouse = true })
+      hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
+      hl.bind("ALT + mouse:272",         hl.dsp.window.resize(), { mouse = true })
 
-    # Switch Keyboard Layouts
-    bind = $mainMod, SPACE, exec, hyprctl switchxkblayout teclado-gamer-husky-blizzard next
-
-    bind = , Print, exec, grim -g "$(slurp)" - | wl-copy
-    bind = SHIFT, Print, exec, grim -g "$(slurp)"
-
-    # Functional keybinds
-    bind =,XF86AudioMicMute,exec,pamixer --default-source -t
-    bind =,XF86MonBrightnessDown,exec,light -U 20
-    bind =,XF86MonBrightnessUp,exec,light -A 20
-    bind =,XF86AudioMute,exec,pamixer -t
-    bind =,XF86AudioLowerVolume,exec,pamixer -d 10
-    bind =,XF86AudioRaiseVolume,exec,pamixer -i 10
-    bind =,XF86AudioPlay,exec,playerctl play-pause
-    bind =,XF86AudioPause,exec,playerctl play-pause
-    bind =,XF86AudioPause,exec,playerctl play-pause
-    bind =,XF86AudioNext,exec,playerctl next
-    bind =,XF86AudioPrev,exec,playerctl previous
-    bind =,XF86Close,exec,killactive
-
-    # to switch between windows in a floating workspace
-    bind = SUPER,Tab,cyclenext,
-    bind = SUPER,Tab,bringactivetotop,
-
-    # Move focus with mainMod + arrow keys
-    bind = $mainMod, left, movefocus, l
-    bind = $mainMod, right, movefocus, r
-    bind = $mainMod, up, movefocus, u
-    bind = $mainMod, down, movefocus, d
-
-    # Move windows with mainMod + Alt_L + arrow keys
-    bind = $mainMod_Alt_L, left, movewindow, l
-    bind = $mainMod_Alt_L, right, movewindow, r
-    bind = $mainMod_Alt_L, up, movewindow, u
-    bind = $mainMod_Alt_L, down, movewindow, d
-
-    # Switch workspaces with mainMod + [0-9]
-    bind = $mainMod, 1, workspace, 1
-    bind = $mainMod, 2, workspace, 2
-    bind = $mainMod, 3, workspace, 3
-    bind = $mainMod, 4, workspace, 4
-    bind = $mainMod, 5, workspace, 5
-    bind = $mainMod, 6, workspace, 6
-    bind = $mainMod, 7, workspace, 7
-    bind = $mainMod, 8, workspace, 8
-    bind = $mainMod, 9, workspace, 9
-    bind = $mainMod, 0, workspace, 10
-
-    # Move active window to a workspace with mainMod + SHIFT + [0-9]
-    bind = $mainMod SHIFT, 1, movetoworkspace, 1
-    bind = $mainMod SHIFT, 2, movetoworkspace, 2
-    bind = $mainMod SHIFT, 3, movetoworkspace, 3
-    bind = $mainMod SHIFT, 4, movetoworkspace, 4
-    bind = $mainMod SHIFT, 5, movetoworkspace, 5
-    bind = $mainMod SHIFT, 6, movetoworkspace, 6
-    bind = $mainMod SHIFT, 7, movetoworkspace, 7
-    bind = $mainMod SHIFT, 8, movetoworkspace, 8
-    bind = $mainMod SHIFT, 9, movetoworkspace, 9
-    bind = $mainMod SHIFT, 0, movetoworkspace, 10
-
-    # Scroll through existing workspaces with mainMod + scroll
-    bind = $mainMod, mouse_down, workspace, e+1
-    bind = $mainMod, mouse_up, workspace, e-1
-
-    # Move window to other monitor
-    bind = $mainMod_SHIFT, left, movewindow, mon:1
-    bind = $mainMod_SHIFT, right, movewindow, mon:0
-
-    # Move/resize windows with mainMod + LMB/RMB and dragging
-    bindm = $mainMod, mouse:272, movewindow
-    bindm = $mainMod, mouse:273, resizewindow
-    bindm = ALT, mouse:272, resizewindow
-
-    # Resize windows via keyboard
-    bind = $mainMod_CTRL_L, left, resizeActive, -5% 0%
-    bind = $mainMod_CTRL_L, right, resizeActive, 5% 0%
-    bind = $mainMod_CTRL_L, up, resizeActive, 0% -5%
-    bind = $mainMod_CTRL_L, down, resizeActive, 0% 5%
-    bind = $mainMod_CTRL_L, plus, togglefloating
-
-    # span window over two "monitors" - virtual desktops missing feature workaround
-    bind = $mainMod_CTRL_L, plus, resizeActive, exact 3840 2160
-    # if you max here (e.g. press f while a youtube video playing, this spans over both screens now)
-    #bind = $mainMod_CTRL_L, plus, fullscreenstate, 1
-    bind = $mainMod_CTRL_L, plus, moveactive, exact 0 0
-    bind = $mainMod_CTRL_L, plus, exec, killall -SIGUSR1 -r waybar
-        '' + (lib.optionalString isLiveCD ''
-exec-once = sudo -E calamares
-exec-once = hyprland-keyboard-sync
-'');
+      -- Resize windows via keyboard
+      hl.bind(mainMod .. " + CTRL + left",  hl.dsp.exec_cmd("hyprctl dispatch resizeactive -5% 0%"))
+      hl.bind(mainMod .. " + CTRL + right", hl.dsp.exec_cmd("hyprctl dispatch resizeactive 5% 0%"))
+      hl.bind(mainMod .. " + CTRL + up",    hl.dsp.exec_cmd("hyprctl dispatch resizeactive 0% -5%"))
+      hl.bind(mainMod .. " + CTRL + down",  hl.dsp.exec_cmd("hyprctl dispatch resizeactive 0% 5%"))
+      hl.bind(mainMod .. " + CTRL + plus",  hl.dsp.window.float({ action = "toggle" }))
+    '' + (lib.optionalString isLiveCD ''
+      hl.on("hyprland.start", function()
+        hl.exec_cmd("sudo -E calamares")
+        hl.exec_cmd("hyprland-keyboard-sync")
+      end)
+    '');
   };
 
-      home.file.".config/hypr/colors".text = ''
+  home.file.".config/hypr/colors".text = ''
 $background = rgba(1d192bee)
 $foreground = rgba(c3dde7ee)
 
@@ -235,6 +230,5 @@ $color12 = rgba(73B3D4ee)
 $color13 = rgba(7BC7DDee)
 $color14 = rgba(9CB4E3ee)
 $color15 = rgba(c3dde7ee)
-    '';
+  '';
 }
-

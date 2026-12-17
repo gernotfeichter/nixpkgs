@@ -21,11 +21,19 @@
       dates = "weekly";
       options = "--delete-older-than 90d";
     };
+    system.autoUpgrade = {
+      enable = true;
+      dates = "02:00";
+      randomizedDelaySec = "45min";
+      allowReboot = false;
+      operation = "switch";
+    };
     nixpkgs.config.permittedInsecurePackages = [
       "mbedtls-2.28.10"
     ];
     nixpkgs.config.allowUnfree = true;
+    virtualisation.docker.enable = true;
     hypnix.standardUser = "@@username@@"; # warning: do not change this, especially if you have no /etc/passwd entry!
-};
+  };
 
 }

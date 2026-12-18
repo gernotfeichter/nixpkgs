@@ -80,11 +80,10 @@ in
       })
 
       -- hyprgrass touchscreen
+      -- The old plugin.gestures.workspace_swipe key was for the unloaded
+      -- gestures plugin; NixOS 26.11 / Hyprland 0.55 rejects it.
       hl.config({
         plugin = {
-          gestures = {
-            workspace_swipe = false,
-          },
           touch_gestures = {
             hyprgrass_bind = {
               { ", edge:l:r, killactive" },

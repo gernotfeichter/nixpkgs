@@ -229,7 +229,9 @@
         };
         "custom/powermenu" = {
           "format" = "";
-          "on-click" = "poweroff";
+          # Use an absolute path: the Hyprland session's PATH does not include
+          # /run/current-system/sw/bin, where NixOS provides poweroff.
+          "on-click" = "${pkgs.systemd}/bin/poweroff";
           "tooltip" = false;
         };
       }];

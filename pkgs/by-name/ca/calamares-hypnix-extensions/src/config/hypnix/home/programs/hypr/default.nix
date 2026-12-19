@@ -149,6 +149,10 @@ in
       hl.bind("ALT_L + F4",               hl.dsp.window.close())
       hl.bind(mainMod .. " + M",          hl.dsp.exit())
       hl.bind(mainMod .. " + F",          hl.dsp.window.float({ action = "toggle" }))
+      -- Layouts must be set via hl.config with the Lua config parser;
+      -- `hyprctl keyword general:layout` is no longer accepted.
+      hl.bind(mainMod .. " + D",          function() hl.config({ general = { layout = "dwindle" } }) end)
+      hl.bind(mainMod .. " + O",          function() hl.config({ general = { layout = "monocle" } }) end)
       hl.bind(mainMod .. " + SUPER_L",    hl.dsp.exec_cmd("rofi -show drun || pkill rofi"), { release = true })
 
       -- Switch keyboard layouts

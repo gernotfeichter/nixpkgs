@@ -3,6 +3,7 @@
   lib,
   glibcLocales,
   makeWrapper,
+  hyprland,
   inotify-tools,
 }:
 
@@ -31,7 +32,7 @@ stdenv.mkDerivation (finalAttrs: {
     substituteInPlace $out/lib/calamares/modules/nixos/main.py --replace-fail "@out@" "$out"
 
     wrapProgram $out/bin/hyprland-keyboard-sync \
-      --prefix PATH : ${lib.makeBinPath [ inotify-tools ]}
+      --prefix PATH : ${lib.makeBinPath [ hyprland inotify-tools ]}
 
     runHook postInstall
   '';

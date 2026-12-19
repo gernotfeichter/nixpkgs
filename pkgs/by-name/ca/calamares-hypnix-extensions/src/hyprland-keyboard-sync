@@ -6,53 +6,72 @@
 # live user's HOME) or through the XDG autostart entry (`pkexec calamares`,
 # which runs with HOME=/root). Its keyboard module rewrites the first existing
 # kxkbrc in *its own* config search path, so we seed and watch both locations.
+#
+# Hyprland 0.57 no longer accepts `hyprctl keyword`; config values are set by
+# evaluating `hl.config(...)` in the Lua config instead.
 
 set -u
 
 INOTIFYWAIT=$(command -v inotifywait)
 HYPRCTL=$(command -v hyprctl)
+SUDO=$(command -v sudo)
+
+if [[ -z "$INOTIFYWAIT" || -z "$HYPRCTL" || -z "$SUDO" ]]; then
+  echo "hyprland-keyboard-sync: missing inotifywait, hyprctl or sudo" >&2
+  exit 1
+fi
 
 user_config_dir="${XDG_CONFIG_HOME:-$HOME/.config}"
 root_config_dir="/root/.config"
 
-seed_kxkbrc() {
-    local file="$1"
-    local sudo_cmd=()
-    [[ "$file" == /root/* ]] && sudo_cmd=(sudo)
+lua_quote() {
+  local value=$1
+  value=${value//\\/\\\\}
+  value=${value//\"/\\\"}
+  printf '%s' "$value"
+}
 
-    "${sudo_cmd[@]}" mkdir -p "$(dirname "$file")"
-    "${sudo_cmd[@]}" touch "$file"
-    if ! "${sudo_cmd[@]}" grep -q '^LayoutList=' "$file" 2>/dev/null; then
-        printf 'LayoutList=us\nVariantList=\nModel=pc105\n' | "${sudo_cmd[@]}" tee -a "$file" > /dev/null
-    fi
+seed_kxkbrc() {
+  local file="$1"
+  local sudo_cmd=()
+  [[ "$file" == /root/* ]] && sudo_cmd=("$SUDO")
+
+  "${sudo_cmd[@]}" mkdir -p "$(dirname "$file")"
+  "${sudo_cmd[@]}" touch "$file"
+  if ! "${sudo_cmd[@]}" grep -q '^LayoutList=' "$file" 2>/dev/null; then
+    printf 'LayoutList=us\nVariantList=\nModel=pc105\n' | "${sudo_cmd[@]}" tee -a "$file" > /dev/null
+  fi
 }
 
 apply_from() {
-    local file="$1" content layout variant
-    if [[ "$file" == /root/* ]]; then
-        content=$(sudo cat "$file" 2>/dev/null) || return 0
-    else
-        content=$(cat "$file" 2>/dev/null) || return 0
-    fi
+  local file="$1" content layout variant
+  if [[ "$file" == /root/* ]]; then
+    content=$("$SUDO" cat "$file" 2>/dev/null) || return 0
+  else
+    content=$(cat "$file" 2>/dev/null) || return 0
+  fi
 
-    layout=$(printf '%s\n' "$content" | sed -n 's/^LayoutList=//p' | head -n 1 | cut -d, -f1)
-    variant=$(printf '%s\n' "$content" | sed -n 's/^VariantList=//p' | head -n 1 | cut -d, -f1)
-    [[ -z "$layout" ]] && return 0
+  layout=$(printf '%s\n' "$content" | sed -n 's/^LayoutList=//p' | head -n 1)
+  variant=$(printf '%s\n' "$content" | sed -n 's/^VariantList=//p' | head -n 1)
+  [[ -z "$layout" ]] && return 0
 
-    "$HYPRCTL" keyword input:kb_layout "$layout"
-    "$HYPRCTL" keyword input:kb_variant "$variant"
+  "$HYPRCTL" eval "hl.config({ input = { kb_layout = \"$(lua_quote "$layout")\", kb_variant = \"$(lua_quote "$variant")\" } })"
 }
 
 seed_kxkbrc "$user_config_dir/kxkbrc"
 seed_kxkbrc "$root_config_dir/kxkbrc"
 
+# Calamares may have written the layout before the watchers started.
+apply_from "$user_config_dir/kxkbrc"
+apply_from "$root_config_dir/kxkbrc"
+
 # Watch the directories, not the file: Qt may replace kxkbrc via rename when
 # saving, which would not produce a close_write event on the old inode.
 {
-    "$INOTIFYWAIT" -m -e close_write -e moved_to \
-        --include '/kxkbrc$' --format '%w%f' "$user_config_dir"
-    sudo "$INOTIFYWAIT" -m -e close_write -e moved_to \
-        --include '/kxkbrc$' --format '%w%f' "$root_config_dir"
+  "$INOTIFYWAIT" -m -e close_write -e moved_to \
+    --include '/kxkbrc$' --format '%w%f' "$user_config_dir"
+  "$SUDO" "$INOTIFYWAIT" -m -e close_write -e moved_to \
+    --include '/kxkbrc$' --format '%w%f' "$root_config_dir"
 } 2>/dev/null | while read -r file; do
-    apply_from "$file"
+  apply_from "$file"
 done

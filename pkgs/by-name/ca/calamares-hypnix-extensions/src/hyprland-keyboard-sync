@@ -55,6 +55,15 @@ apply_from() {
   variant=$(printf '%s\n' "$content" | sed -n 's/^VariantList=//p' | head -n 1)
   [[ -z "$layout" ]] && return 0
 
+  # Calamares uses "custom" as a placeholder for an unconfigured XKB layout.
+  # xkbcommon (and therefore Hyprland) rejects it, so fall back to "us" just
+  # like the generated Hyprland config does. Drop the variant as well: it may
+  # belong to the layout Calamares failed to identify.
+  if [[ ",$layout," == *",custom,"* ]]; then
+    layout="us"
+    variant=""
+  fi
+
   "$HYPRCTL" eval "hl.config({ input = { kb_layout = \"$(lua_quote "$layout")\", kb_variant = \"$(lua_quote "$variant")\" } })"
 }
 

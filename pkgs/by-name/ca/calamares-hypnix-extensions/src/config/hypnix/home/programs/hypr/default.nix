@@ -229,11 +229,25 @@ in
       hl.bind(mainMod .. " + mouse:273", hl.dsp.window.resize(), { mouse = true })
       hl.bind("ALT + mouse:272",         hl.dsp.window.resize(), { mouse = true })
 
-      -- Resize windows via keyboard
-      hl.bind(mainMod .. " + CTRL + left",  hl.dsp.exec_cmd("hyprctl dispatch resizeactive -5% 0%"))
-      hl.bind(mainMod .. " + CTRL + right", hl.dsp.exec_cmd("hyprctl dispatch resizeactive 5% 0%"))
-      hl.bind(mainMod .. " + CTRL + up",    hl.dsp.exec_cmd("hyprctl dispatch resizeactive 0% -5%"))
-      hl.bind(mainMod .. " + CTRL + down",  hl.dsp.exec_cmd("hyprctl dispatch resizeactive 0% 5%"))
+      -- Resize windows via keyboard. `hyprctl dispatch resizeactive ...` is
+      -- legacy hyprlang syntax and is rejected by Hyprland's Lua dispatcher,
+      -- so dispatch the Lua resize dispatcher with percentages derived from
+      -- the active window's current size.
+      local function resize_active(x_percent, y_percent)
+        local window = hl.get_active_window()
+        if not window then return end
+        local size = window.size
+        hl.dispatch(hl.dsp.window.resize({
+          x = x_percent * size.x / 100,
+          y = y_percent * size.y / 100,
+          relative = true,
+        }))
+      end
+
+      hl.bind(mainMod .. " + CTRL + left",  function() resize_active(-5, 0) end)
+      hl.bind(mainMod .. " + CTRL + right", function() resize_active(5, 0) end)
+      hl.bind(mainMod .. " + CTRL + up",    function() resize_active(0, -5) end)
+      hl.bind(mainMod .. " + CTRL + down",  function() resize_active(0, 5) end)
       hl.bind(mainMod .. " + CTRL + plus",  hl.dsp.exec_cmd("hypr-mst-span"))
     '' + (lib.optionalString isLiveCD ''
       hl.on("hyprland.start", function()

@@ -234,10 +234,10 @@ cfgkeymap = """  # Configure keymap in X11
   };
 
 """
-cfgconsole = """  # Configure console keymap for the virtual console and the initrd
-  # (this also controls the keymap used for the LUKS passphrase prompt).
+cfgconsole = """  # Configure the virtual console and initrd keymap from the selected XKB
+  # layout (this also controls the keymap used for the LUKS passphrase prompt).
   console.earlySetup = true;
-  console.keyMap = "@@vconsole@@";
+  console.useXkbConfig = true;
 
 """
 
@@ -643,6 +643,10 @@ def run():
 
     if gs.value("keyboardLayout") is not None:
         layout = gs.value("keyboardLayout").strip()
+        # Calamares can expose a placeholder layout before the page has been
+        # applied; avoid generating an invalid XKB/console configuration.
+        if layout == "" or layout == "custom":
+            layout = "us"
         variant = gs.value("keyboardVariant")
         variant = variant.strip() if variant is not None else ""
 
@@ -650,53 +654,11 @@ def run():
         catenate(variables, "kblayout", layout)
         catenate(variables, "kbvariant", variant)
 
-        vconsole = gs.value("keyboardVConsoleKeymap")
-        vconsole = vconsole.strip() if vconsole is not None else ""
-
-        if vconsole == "":
-            with open(
-                "/run/current-system/sw/share/systemd/kbd-model-map", "r"
-            ) as kbdmodelmap:
-                rows = [
-                    line.split()
-                    for line in kbdmodelmap
-                    if line.strip() and not line.startswith("#")
-                ]
-
-            find = [row for row in rows if len(row) > 3 and layout == row[1]]
-            if find == []:
-                find = [
-                    row for row in rows if len(row) > 3 and layout in row[1].split(",")
-                ]
-
-            if find != []:
-                vconsole = find[0][0]
-                for row in find:
-                    mapped_variant = "" if row[3] == "-" else row[3].lstrip(",")
-                    if variant == mapped_variant or variant in row[3]:
-                        vconsole = row[0]
-                        break
-
-            if vconsole == "":
-                # X11 layout names are usually valid console keymap names too
-                # (e.g. de, fr, us).
-                vconsole = layout
-
-        # This is what sets the keymap for the installed system's virtual
-        # console and initrd, including the LUKS passphrase prompt. Applying
-        # the keymap to the live installer below is best-effort only and must
-        # not prevent writing this configuration.
+        # Derive the console keymap from the same XKB settings used by the
+        # desktop session. This avoids the lossy XKB-to-kbd name mapping
+        # (e.g. Austrian layout "at" has no kbd keymap named "at"; it needs
+        # "de") and also preserves the selected variant.
         cfg += cfgconsole
-        catenate(variables, "vconsole", vconsole)
-
-        try:
-            subprocess.check_output(
-                ["pkexec", "loadkeys", vconsole], stderr=subprocess.STDOUT
-            )
-        except (OSError, subprocess.CalledProcessError) as e:
-            libcalamares.utils.warning(
-                "Could not apply live console keymap {}: {}".format(vconsole, e)
-            )
 
     if (
         gs.value("packagechooser_packagechooser") is not None

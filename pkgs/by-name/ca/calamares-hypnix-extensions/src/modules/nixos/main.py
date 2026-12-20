@@ -234,7 +234,9 @@ cfgkeymap = """  # Configure keymap in X11
   };
 
 """
-cfgconsole = """  # Configure console keymap
+cfgconsole = """  # Configure console keymap for the virtual console and the initrd
+  # (this also controls the keymap used for the LUKS passphrase prompt).
+  console.earlySetup = true;
   console.keyMap = "@@vconsole@@";
 
 """
@@ -639,75 +641,62 @@ def run():
     elif gs.value("packagechooser_packagechooser") == "deepin":
         cfg += cfgdeepin
 
-    if (
-        gs.value("keyboardLayout") is not None
-        and gs.value("keyboardVariant") is not None
-    ):
-        cfg += cfgkeymap
-        catenate(variables, "kblayout", gs.value("keyboardLayout"))
-        catenate(variables, "kbvariant", gs.value("keyboardVariant"))
+    if gs.value("keyboardLayout") is not None:
+        layout = gs.value("keyboardLayout").strip()
+        variant = gs.value("keyboardVariant")
+        variant = variant.strip() if variant is not None else ""
 
-        if gs.value("keyboardVConsoleKeymap") is not None:
-            try:
-                subprocess.check_output(
-                    ["pkexec", "loadkeys", gs.value("keyboardVConsoleKeymap").strip()],
-                    stderr=subprocess.STDOUT,
-                )
-                cfg += cfgconsole
-                catenate(
-                    variables, "vconsole", gs.value("keyboardVConsoleKeymap").strip()
-                )
-            except subprocess.CalledProcessError as e:
-                libcalamares.utils.error("loadkeys: {}".format(e.output))
-                libcalamares.utils.error(
-                    "Setting vconsole keymap to {} will fail, using default".format(
-                        gs.value("keyboardVConsoleKeymap").strip()
-                    )
-                )
-        else:
-            kbdmodelmap = open(
+        cfg += cfgkeymap
+        catenate(variables, "kblayout", layout)
+        catenate(variables, "kbvariant", variant)
+
+        vconsole = gs.value("keyboardVConsoleKeymap")
+        vconsole = vconsole.strip() if vconsole is not None else ""
+
+        if vconsole == "":
+            with open(
                 "/run/current-system/sw/share/systemd/kbd-model-map", "r"
-            )
-            kbd = kbdmodelmap.readlines()
-            out = []
-            for line in kbd:
-                if line.startswith("#"):
-                    continue
-                out.append(line.split())
-            # Find rows with same layout
-            find = []
-            for row in out:
-                if gs.value("keyboardLayout") == row[1]:
-                    find.append(row)
+            ) as kbdmodelmap:
+                rows = [
+                    line.split()
+                    for line in kbdmodelmap
+                    if line.strip() and not line.startswith("#")
+                ]
+
+            find = [row for row in rows if len(row) > 3 and layout == row[1]]
+            if find == []:
+                find = [
+                    row for row in rows if len(row) > 3 and layout in row[1].split(",")
+                ]
+
             if find != []:
                 vconsole = find[0][0]
-            else:
-                vconsole = ""
-            if gs.value("keyboardVariant") is not None:
-                variant = gs.value("keyboardVariant")
-            else:
-                variant = "-"
-            # Find rows with same variant
-            for row in find:
-                if variant in row[3]:
-                    vconsole = row[0]
-                    break
-                # If none found set to "us"
-            if vconsole != "" and vconsole != "us" and vconsole is not None:
-                try:
-                    subprocess.check_output(
-                        ["pkexec", "loadkeys", vconsole], stderr=subprocess.STDOUT
-                    )
-                    cfg += cfgconsole
-                    catenate(variables, "vconsole", vconsole)
-                except subprocess.CalledProcessError as e:
-                    libcalamares.utils.error("loadkeys: {}".format(e.output))
-                    libcalamares.utils.error("vconsole value: {}".format(vconsole))
-                    libcalamares.utils.error(
-                        "Setting vconsole keymap to {} will fail, using default".format(
-                            gs.value("keyboardVConsoleKeymap")
-                        )
-                    )
+                for row in find:
+                    mapped_variant = "" if row[3] == "-" else row[3].lstrip(",")
+                    if variant == mapped_variant or variant in row[3]:
+                        vconsole = row[0]
+                        break
+
+            if vconsole == "":
+                # X11 layout names are usually valid console keymap names too
+                # (e.g. de, fr, us).
+                vconsole = layout
+
+        # This is what sets the keymap for the installed system's virtual
+        # console and initrd, including the LUKS passphrase prompt. Applying
+        # the keymap to the live installer below is best-effort only and must
+        # not prevent writing this configuration.
+        cfg += cfgconsole
+        catenate(variables, "vconsole", vconsole)
+
+        try:
+            subprocess.check_output(
+                ["pkexec", "loadkeys", vconsole], stderr=subprocess.STDOUT
+            )
+        except (OSError, subprocess.CalledProcessError) as e:
+            libcalamares.utils.warning(
+                "Could not apply live console keymap {}: {}".format(vconsole, e)
+            )
 
     if (
         gs.value("packagechooser_packagechooser") is not None

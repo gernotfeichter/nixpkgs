@@ -1,0 +1,903 @@
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -40,16 +40,29 @@
+    ARCH=Linux_x86_64
+    ```
+    ⚠ Really choose one, do not execute all of the commands above!
+-2. Download and Install your package
++2. Download and install your package
++
++   `alp` uses a dedicated `alp` system group. The installed binary is setgid
++   (not setuid root), so PAM can execute it as an ordinary user while only the
++   alp group can read the shared secret in `/etc/alp/alp.yaml`.
+    ```
+    cd /tmp
+    PACKAGE_FILE="alp_${ARCH}.tar.gz"
+    wget "https://github.com/gernotfeichter/alp/releases/download/1.2.0/${PACKAGE_FILE}"
+    tar -xvf "${PACKAGE_FILE}"
+-   sudo install -o root -g root -m 4755 ./alp /usr/sbin/alp
++
++   # create the group if it does not exist yet (use your distro's equivalent)
++   sudo groupadd --system alp || true
++
++   sudo install -o root -g alp -m 2755 ./alp /usr/sbin/alp
++   sudo install -d -o root -g alp -m 0750 /etc/alp
+    ```
+ 3. Initialize alp
+-   
++
++   ⚠ `alp init` must be run as real root (uid and euid 0). It writes
++   `/etc/alp/alp.yaml` atomically as `root:alp 0640` and does not print the
++   generated secret.
++
+    ⚠ Replace the `<IP>` parameter below with the IP:Port values from your android device in below code snippet.
+    Hint: You find these in the settings screen of the [android app - alp](#android)!
+    ```
+@@ -61,45 +74,67 @@
+    ```
+    sudo alp init
+    ```
+-4. Now proceed with the [android](#android) part!
++4. Add the PAM line directly (no sudo, no setuid root):
++   ```
++   auth sufficient pam_exec.so stdout /usr/sbin/alp auth
++   ```
++   This line must be placed in the PAM stacks you want alp to participate in,
++   for example `/etc/pam.d/system-auth`, `/etc/pam.d/common-auth`, `sudo`,
++   `login`, or your display manager service.
++5. Now proceed with the [android](#android) part!
+ 
+ ## nixos
+ 
+-1. Install the alp package as system package inside the `/etc/nixos/configuration.nix` file:
++1. Install the alp package and create a dedicated `alp` group. Nix store files
++   cannot carry setgid bits, so PAM must use a security wrapper. Do **not** add
++   a sudoers rule and do **not** run alp through sudo from PAM.
++   ```nix
++   { config, pkgs, lib, ... }:
++   {
++     environment.systemPackages = [ pkgs.alp ];
++
++     users.groups.alp = { };
++
++     systemd.tmpfiles.rules = [
++       "d /etc/alp 0750 root alp -"
++     ];
++
++     security.wrappers.alp = {
++       source = "${pkgs.alp}/bin/alp";
++       owner = "root";
++       group = "alp";
++       setuid = false;
++       setgid = true;
++       permissions = "u+rx,g+x,o+x";
++     };
++
++     # Generate /etc/alp/alp.yaml as root:alp 0640 from a root-managed key file.
++     # See the hypnix module for a complete activation-script example.
++     system.activationScripts.alpConfig.text = ''
++       mkdir -p /etc/alp
++       chown root:alp /etc/alp
++       chmod 0750 /etc/alp
++       # write /etc/alp/alp.yaml atomically with mode 0640 and owner root:alp
++     '';
++
++     security.pam.services.sudo.text = lib.mkDefault (lib.mkBefore ''
++       # https://github.com/gernotfeichter/alp
++       auth sufficient pam_exec.so stdout /run/wrappers/bin/alp auth
++     '');
++     security.pam.services.login.text = lib.mkDefault (lib.mkBefore ''
++       # https://github.com/gernotfeichter/alp
++       auth sufficient pam_exec.so stdout /run/wrappers/bin/alp auth
++     '');
++   }
+    ```
+-   environment.systemPackages = with pkgs; [
+-     alp
+-   ];
+-   ```
+-2. Also add this to /etc/nixos/configuration.nix and honor the code comments:
+-   ```
+-   # replace yourusername by your user and optionally add additional users you wanto to use alp for:
+-   security.sudo.extraRules = [ {
+-      users = [ "yourusername" ];
+-      commands = [ {
+-         command = "{pkgs.alp}/bin/alp";
+-         options = [ "SETENV" "NOPASSWD" ];
+-      } ];
+-   }];
+-
+-   # now choose the pam files you want to modify, e.g. If you like to use alp for sudo and login (as used by lightdm):
+-   security.pam.services.sudo.text = pkgs.lib.mkDefault( pkgs.lib.mkBefore(
+-   ''
+-   # https://github.com/gernotfeichter/alp
+-   auth    sufficient      pam_exec.so stdout  ${pkgs.sudo}/bin/sudo ${pkgs.alp}/bin/alp auth
+-
+-   ''
+-   ));
+-   security.pam.services.login.text = pkgs.lib.mkDefault( pkgs.lib.mkBefore(
+-   ''
+-   # https://github.com/gernotfeichter/alp
+-   auth    sufficient      pam_exec.so stdout  ${pkgs.sudo}/bin/sudo ${pkgs.alp}/bin/alp auth
++   Add the same PAM line to every service that should use alp, for example
++   `sddm`, `dux-greeter`, or `greetd`.
++
++2. Initialize alp
++
++   ⚠ `alp init` requires real root and never prints the generated secret. It
++   writes `/etc/alp/alp.yaml` atomically as `root:alp 0640`.
+ 
+-   ''
+-   ));
+-   ```
+-3. Initialize alp
+-   
+    ⚠ Replace the `<IP>` parameter below with the IP:Port values from your android device in below code snippet.
+    Hint: You find these in the settings screen of the [android app - alp](#android)!
+    ```
+@@ -111,7 +146,7 @@
+    ```
+    sudo alp init
+    ```
+-4. Now proceed with the [android](#android) part!
++3. Now proceed with the [android](#android) part!
+ 
+ ## android
+ 1. Download the [android app - alp](https://play.google.com/store/apps/details?id=io.github.gernotfeichter.alp).
+@@ -199,6 +234,22 @@
+ - pre shared key based encyption (aes 256 gcm pbkdf2) is used to protect the communication between your smartphone and your linux machine.
+ - Your linux passwords are NOT transferred to or known by your android device.
+ 
++## local privilege / threat model
++- `/etc/alp/alp.yaml` contains a shared secret. It must be `root:alp 0640` in
++  a `root:alp 0750` directory, so only root and processes with the alp group
++  can read it. Ordinary users cannot read the file directly.
++- The alp binary/wrapper is setgid `alp` and executable by others so non-root
++  PAM consumers can run the fixed auth flow without being members of the alp
++  group. It confers the alp group only for that execution.
++- Do **not** make alp setuid root and do **not** grant unrestricted sudo. A
++  setgid-only wrapper is sufficient to read the config and removes the
++  local-root-escalation chain.
++- Non-real-root invocations ignore caller-controlled config paths, targets,
++  keys, mock-success and iteration overrides; they always use
++  `/etc/alp/alp.yaml` with compiled-in safe behavior.
++- `alp init` and all mutating commands require real root (uid and euid 0), and
++  init never prints the generated key.
++
+ ## lazy auth mode
+ 
+ ⚠ This mode is less secure and thereby NOT enabled per default.
+diff --git a/linux/README.md b/linux/README.md
+--- a/linux/README.md
++++ b/linux/README.md
+@@ -9,16 +9,19 @@
+ ```
+ 
+ ## alp init
+-> WARNING: The following is for development only, since it makes the alp config file world readable - very dangerous!
+-> However, for development, this is covenient, otherwise you would need to run some other commads as root!
++> WARNING: `alp init` requires real root (uid and euid 0). It writes the config
++> atomically as `root:alp 0640` in a `root:alp 0750` directory and never prints
++> the generated secret. Do not make the config world readable.
+ 
+ You will need to swap the ip in the following command:
+ ```
+-go build -o alp main.go && sudo ./alp init -t 10.0.0.3:7654 -l trace && sudo chmod o+r /etc/alp/alp.yaml
++go build -o alp main.go && sudo ./alp init -t 10.0.0.3:7654 -l trace
+ ```
+ 
+ ## alp auth
+-go run main.go auth -l trace
++`go run main.go auth -l trace` is for development only. Production PAM must call
++the setgid wrapper (`/run/wrappers/bin/alp auth` on NixOS or `/usr/sbin/alp auth`
++elsewhere), which runs the fixed, non-root-hardened auth flow.
+ 
+ ## test execution
+ 
+diff --git a/linux/cmd/init.go b/linux/cmd/init.go
+--- a/linux/cmd/init.go
++++ b/linux/cmd/init.go
+@@ -45,17 +45,23 @@
+ 	Use:   "init",
+ 	Short: "(re-) initialize alp",
+ 	Long: `Re-generates a new alp config file (default location: /etc/alp/alp.yaml).
+-Since this file also contains a randomly generated default key, that will also be ge-generated.
++Since this file also contains a randomly generated default key, that will also be re-generated.
+ 
+-To change only the key, rather directly edit said config file.
+-Furthemore, this prints the generated config to stdout.
+-The main purpose of printing is convenience: Every time you (re-) intialize alp, you will want
+-to update your password on the android side as well!
++The secret key is deliberately not printed. The config is written atomically
++as root:alp 0640 in a root:alp 0750 directory so that the setgid PAM wrapper
++can read it while ordinary users cannot.
+ 
+-If using the default config file location (recommended), this command needs to be executed as root!
++If using the default config file location (recommended), this command must be
++executed as real root (uid and euid 0). Setuid/setgid invocations are refused.
+ 
+ Warning: This will overwrite the existing alp config file (if it exists).`,
+ 	Run: func(_ *cobra.Command, _ []string) {
++		// Configuration changes are administrative operations. A setgid PAM
++		// wrapper must never be able to reach this code path.
++		if err := requireRealRootAction("init"); err != nil {
++			log.Fatal(err)
++		}
++
+ 		// init
+ 		rootArgs := ini.Init()
+ 		err := viper.Unmarshal(&initArgs)
+@@ -66,17 +72,11 @@
+ 		//
+ 		// ALP Config file
+ 		//
+-		// delete old config
+-		err = os.Remove(rootArgs.Config)
+-		if err != nil {
+-			log.Warn(err)
+-		}
+-		// prepare new config
+ 		templateVariables := map[string]interface{}{
+ 			"Key":     random.RandSeq(32),
+ 			"Targets": initArgs.Target,
+ 		}
+-		log.Tracef("%v", templateVariables)
++		log.Trace("generated a new secret key; value intentionally omitted from logs")
+ 		t, err := template.New("defaultConfigFileTemplate").Parse(defaultConfigFileAlpTemplate)
+ 		if err != nil {
+ 			log.Fatal(err)
+@@ -86,14 +86,22 @@
+ 			log.Fatal(err)
+ 		}
+ 		defaultConfigFileContent := buf.String()
+-		// write new config
+-		fileMode := os.FileMode(int(0600))
+-		err = myfilepath.CreateFileWithPath(rootArgs.Config, defaultConfigFileContent, fileMode)
++
++		uid, gid, err := myfilepath.LookupIDs("root", "alp")
++		if err != nil {
++			log.Fatalf("cannot resolve root:alp for the alp config: %s", err)
++		}
++		err = myfilepath.SecureCreateFileWithPath(
++			rootArgs.Config,
++			defaultConfigFileContent,
++			os.FileMode(0640),
++			uid,
++			gid,
++		)
+ 		if err != nil {
+-			log.Warnf("Hint: You may need to run this command as root or with sudo!")
+ 			log.Fatal(err)
+ 		}
+-		log.Infof("created the file (%s): \n%s", rootArgs.Config, defaultConfigFileContent)
++		log.Infof("created the alp config at %s (secret key not printed)", rootArgs.Config)
+ 
+ 		//
+ 		// PAM Config file(s)
+@@ -112,9 +120,8 @@
+ 		}
+ 
+ 		if !patched {
+-			log.Warnf("Did no patch any of the files: %s. This could be because they are already patched. Otherwise, the output above may provide more info! On some distributions, e.g. nix-os, this can be safely ignored.", initArgs.PamConfigFile)
++			log.Warnf("Did not patch any of the files: %s. This could be because they are already patched. Otherwise, the output above may provide more info! On some distributions, e.g. nix-os, this can be safely ignored.", initArgs.PamConfigFile)
+ 		}
+-
+ 	},
+ }
+ 
+@@ -244,7 +251,6 @@
+ 	if err != nil {
+ 		return err
+ 	}
+-
+ 	_, err = io.Copy(destFile, srcFile)
+ 	if err != nil {
+ 		return err
+diff --git a/linux/cmd/root.go b/linux/cmd/root.go
+--- a/linux/cmd/root.go
++++ b/linux/cmd/root.go
+@@ -17,13 +17,69 @@
+ package cmd
+ 
+ import (
+-	log "github.com/sirupsen/logrus"
++	"fmt"
+ 	"os"
++	"time"
++
++	log "github.com/sirupsen/logrus"
+ 	"github.com/spf13/cobra"
+ 	"github.com/spf13/viper"
+ )
+ 
+-var cfgFile string
++const canonicalConfigPath = "/etc/alp/alp.yaml"
++
++var (
++	cfgFile string
++
++	// Indirections for tests: a setgid wrapper changes the effective group,
++	// while a setuid-root binary changes the effective user. Neither is a
++	// real-root invocation and neither may be trusted with config overrides.
++	getuid  = os.Getuid
++	geteuid = os.Geteuid
++)
++
++// isRealRoot reports whether the process was invoked by real root. A setgid
++// PAM wrapper gives the process an effective group only; it must not be
++// treated as a trusted administrator.
++func isRealRoot() bool {
++	return getuid() == 0 && geteuid() == 0
++}
++
++// nonRootCommandAllowed is the allow-list for invocations that are not real
++// root. PAM consumers only need "auth"; "version" and shell completions are
++// harmless. Every other subcommand mutates or inspects privileged state and
++// requires real root.
++func nonRootCommandAllowed(cmd *cobra.Command) bool {
++	if cmd == nil {
++		return false
++	}
++	switch cmd.Name() {
++	case "auth", "version", "help", "completion":
++		return true
++	default:
++		return false
++	}
++}
++
++func requireAllowedInvocation(cmd *cobra.Command) error {
++	if isRealRoot() || nonRootCommandAllowed(cmd) {
++		return nil
++	}
++	if cmd == nil {
++		return requireRealRootAction("root")
++	}
++	return requireRealRootAction(cmd.Name())
++}
++
++func requireRealRootAction(action string) error {
++	if isRealRoot() {
++		return nil
++	}
++	return fmt.Errorf(
++		"alp %s requires real root (uid and euid must be 0); setgid/unprivileged invocations are limited to the fixed auth flow",
++		action,
++	)
++}
+ 
+ // rootCmd represents the base command when called without any subcommands
+ var rootCmd = &cobra.Command{
+@@ -35,6 +91,9 @@
+ 
+ https://github.com/gernotfeichter/alp
+ `,
++	PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
++		return requireAllowedInvocation(cmd)
++	},
+ 	Run: func(_ *cobra.Command, _ []string) {
+ 		log.Fatal("You invoked alp without a sub-command like auth or init, this has no use! The root cmd is only used internally to handle persistent flags")
+ 	},
+@@ -55,20 +114,60 @@
+ 	// Here you will define your flags and configuration settings.
+ 	// Cobra supports persistent flags, which, if defined here,
+ 	// will be global for your application.
+-	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", "/etc/alp/alp.yaml", "config file in YAML format")
++	rootCmd.PersistentFlags().StringVar(&cfgFile, "config", canonicalConfigPath, "config file in YAML format")
+ 	rootCmd.PersistentFlags().StringP("level", "l", "info", "Log Level (panic|fatal|error|warn|info|debug|trace)")
+ 
+ 	viper.BindPFlags(rootCmd.PersistentFlags())
+ }
+ 
+-// initConfig reads in config file and ENV variables if set.
++// initConfig reads in config file and ENV variables if set. For non-real-root
++// invocations (notably the setgid PAM wrapper), caller-controlled config paths,
++// environment variables and flag overrides are ignored before Viper sees them.
+ func initConfig() {
++	if isRealRoot() {
++		configureRootRuntime(cfgFile)
++		return
++	}
++	configureNonRootRuntime(canonicalConfigPath)
++}
++
++func configureRootRuntime(configPath string) {
+ 	viper.AutomaticEnv()
+-	// If a config file is found, read it in.
+-	viper.SetConfigFile(cfgFile)
++	viper.SetConfigFile(configPath)
+ 	if err := viper.ReadInConfig(); err == nil {
+-		log.Tracef("Using config file: %s", viper.ConfigFileUsed())
++		log.Infof("running as real root: env/CLI overrides honored; using config file %s", viper.ConfigFileUsed())
+ 	} else {
+-		log.Warnf("Could not read config file '%s': %s", cfgFile, err)
++		log.Warnf("running as real root: could not read config file '%s': %s", configPath, err)
+ 	}
+ }
++
++func configureNonRootRuntime(configPath string) {
++	// Reset removes flag bindings, explicit overrides and AutomaticEnv state,
++	// so no caller-controlled security setting can take precedence over the
++	// root-managed canonical config.
++	viper.Reset()
++	viper.SetConfigFile(configPath)
++	if err := viper.ReadInConfig(); err == nil {
++		log.Infof("running as non-real-root/setgid context: env/CLI overrides ignored; using canonical config %s", viper.ConfigFileUsed())
++	} else {
++		log.Warnf("running as non-real-root/setgid context: env/CLI overrides ignored; could not read canonical config %s: %s", configPath, err)
++	}
++
++	// Re-establish compiled-in safe defaults. Values from the canonical config
++	// still take precedence over defaults, but never over an explicit Set.
++	viper.SetDefault("config", configPath)
++	viper.SetDefault("level", "info")
++	viper.SetDefault("timeout", 40*time.Second)
++	viper.SetDefault("responseTimeoutDelta", 7*time.Second)
++	viper.SetDefault("refreshInterval", 1*time.Second)
++	viper.SetDefault("retryOnEOFInterval", 3*time.Second)
++	viper.SetDefault("pbkdf2Iterations", 15000)
++	viper.SetDefault("mockSuccess", false)
++
++	// These must never be influenced by a caller or by config content.
++	viper.Set("config", configPath)
++	viper.Set("mockSuccess", false)
++	// init/pamConfigFile is unreachable for non-root callers, but clearing the
++	// key documents that no caller-supplied PAM target can survive this path.
++	viper.Set("pamConfigFile", []string{})
++}
+diff --git a/linux/cmd/security_test.go b/linux/cmd/security_test.go
+new file mode 100644
+--- /dev/null
++++ b/linux/cmd/security_test.go
+@@ -0,0 +1,152 @@
++package cmd
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/spf13/cobra"
++	"github.com/spf13/viper"
++)
++
++func withIDs(t *testing.T, uid, euid int) {
++	t.Helper()
++	oldUID, oldEUID := getuid, geteuid
++	getuid = func() int { return uid }
++	geteuid = func() int { return euid }
++	t.Cleanup(func() {
++		getuid, geteuid = oldUID, oldEUID
++	})
++}
++
++func TestIsRealRootOnlyForRealRoot(t *testing.T) {
++	tests := []struct {
++		name     string
++		uid      int
++		euid     int
++		expected bool
++	}{
++		{"real root", 0, 0, true},
++		{"setgid non-root", 1000, 1000, false},
++		{"setuid-root style", 1000, 0, false},
++		{"root real uid with dropped euid", 0, 1000, false},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			withIDs(t, tt.uid, tt.euid)
++			if got := isRealRoot(); got != tt.expected {
++				t.Fatalf("isRealRoot() = %v, want %v", got, tt.expected)
++			}
++		})
++	}
++}
++
++func TestInitRequiresRealRoot(t *testing.T) {
++	tests := []struct {
++		name    string
++		uid     int
++		euid    int
++		wantErr bool
++	}{
++		{"non-root", 1000, 1000, true},
++		{"setuid-root style", 1000, 0, true},
++		{"setgid with root real uid", 0, 1000, true},
++		{"real root", 0, 0, false},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			withIDs(t, tt.uid, tt.euid)
++			err := requireAllowedInvocation(initCmd)
++			if tt.wantErr && err == nil {
++				t.Fatal("expected init to be refused, got nil error")
++			}
++			if !tt.wantErr && err != nil {
++				t.Fatalf("expected init to be allowed for real root, got: %v", err)
++			}
++		})
++	}
++}
++
++func TestNonRootAllowsOnlyFixedAuthFlow(t *testing.T) {
++	withIDs(t, 1000, 1000)
++
++	allowed := []string{"auth", "version", "help", "completion"}
++	for _, name := range allowed {
++		cmd := &cobra.Command{Use: name}
++		if err := requireAllowedInvocation(cmd); err != nil {
++			t.Fatalf("command %q should be allowed for non-root: %v", name, err)
++		}
++	}
++	denied := []string{"init", "mutate", ""}
++	for _, name := range denied {
++		cmd := &cobra.Command{Use: name}
++		if err := requireAllowedInvocation(cmd); err == nil {
++			t.Fatalf("command %q must require real root", name)
++		}
++	}
++	if err := requireAllowedInvocation(nil); err == nil {
++		t.Fatal("nil command must require real root")
++	}
++}
++
++func TestConfigureNonRootRuntimeIgnoresOverrides(t *testing.T) {
++	dir := t.TempDir()
++	configPath := filepath.Join(dir, "alp.yaml")
++	content := []byte("key: canonical-key\ntargets:\n  - 192.0.2.1:7654\npbkdf2Iterations: 1234\nmockSuccess: true\nlevel: debug\n")
++	if err := os.WriteFile(configPath, content, 0600); err != nil {
++		t.Fatal(err)
++	}
++
++	t.Setenv("KEY", "env-key")
++	t.Setenv("MOCKSUCCESS", "true")
++	t.Setenv("PBKDF2ITERATIONS", "999")
++	t.Setenv("TARGET", "env-target")
++	t.Setenv("TARGETS", "env-targets")
++	t.Setenv("CONFIG", "/tmp/attacker-controlled.yaml")
++
++	viper.Reset()
++	viper.Set("key", "flag-key")
++	viper.Set("config", "/tmp/attacker-controlled.yaml")
++	viper.Set("mockSuccess", true)
++	viper.Set("target", []string{"flag-target"})
++
++	configureNonRootRuntime(configPath)
++
++	if got := viper.GetString("config"); got != canonicalConfigPath && got != configPath {
++		t.Fatalf("config path was not forced to canonical config: got %q", got)
++	}
++	if got := viper.GetString("key"); got != "canonical-key" {
++		t.Fatalf("key override was not ignored: got %q", got)
++	}
++	if got := viper.GetBool("mockSuccess"); got {
++		t.Fatal("mockSuccess must remain false for non-real-root invocations")
++	}
++	if got := viper.GetInt("pbkdf2Iterations"); got != 1234 {
++		t.Fatalf("pbkdf2Iterations should come from canonical config: got %d", got)
++	}
++	targets := viper.GetStringSlice("targets")
++	if len(targets) != 1 || targets[0] != "192.0.2.1:7654" {
++		t.Fatalf("targets should come from canonical config: got %v", targets)
++	}
++	if got := viper.GetStringSlice("pamConfigFile"); len(got) != 0 {
++		t.Fatalf("pamConfigFile must be cleared for non-root: got %v", got)
++	}
++}
++
++func TestConfigureRootRuntimeHonorsOverrides(t *testing.T) {
++	dir := t.TempDir()
++	configPath := filepath.Join(dir, "alp.yaml")
++	if err := os.WriteFile(configPath, []byte("key: canonical-key\n"), 0600); err != nil {
++		t.Fatal(err)
++	}
++
++	t.Setenv("KEY", "env-key")
++	viper.Reset()
++	viper.Set("key", "flag-key")
++
++	configureRootRuntime(configPath)
++
++	if got := viper.GetString("key"); got != "flag-key" {
++		t.Fatalf("real-root invocation should honor overrides: got %q", got)
++	}
++}
+diff --git a/linux/filepath/filepath.go b/linux/filepath/filepath.go
+--- a/linux/filepath/filepath.go
++++ b/linux/filepath/filepath.go
+@@ -2,10 +2,16 @@
+ 
+ import (
+ 	"fmt"
++	"io"
+ 	"os"
++	"os/user"
+ 	"path/filepath"
++	"strconv"
++	"syscall"
+ )
+ 
++// CreateFileWithPath is kept for callers that only need a simple write.
++// Security-sensitive callers must use SecureCreateFileWithPath.
+ func CreateFileWithPath(filePath string, fileContent string, mode os.FileMode) error {
+ 	dirPath := filepath.Dir(filePath)
+ 
+@@ -22,4 +28,139 @@
+ 	}
+ 
+ 	return nil
++}
++
++// LookupIDs resolves an owner/group name pair to numeric ids.
++func LookupIDs(owner string, group string) (int, int, error) {
++	u, err := user.Lookup(owner)
++	if err != nil {
++		return 0, 0, fmt.Errorf("failed to resolve owner %q: %v", owner, err)
++	}
++	uid, err := strconv.Atoi(u.Uid)
++	if err != nil {
++		return 0, 0, fmt.Errorf("invalid uid for owner %q: %v", owner, err)
++	}
++
++	g, err := user.LookupGroup(group)
++	if err != nil {
++		return 0, 0, fmt.Errorf("failed to resolve group %q: %v", group, err)
++	}
++	gid, err := strconv.Atoi(g.Gid)
++	if err != nil {
++		return 0, 0, fmt.Errorf("invalid gid for group %q: %v", group, err)
++	}
++
++	return uid, gid, nil
++}
++
++// SecureCreateFileWithPath atomically creates or replaces filePath with the
++// given content, mode and ownership. It never follows a symlink at the target
++// path and always fixes the parent directory to root-managed,
++// group-traversable permissions (0750).
++func SecureCreateFileWithPath(filePath string, fileContent string, mode os.FileMode, uid int, gid int) error {
++	absPath, err := filepath.Abs(filePath)
++	if err != nil {
++		return fmt.Errorf("failed to resolve absolute path: %v", err)
++	}
++	dirPath := filepath.Dir(absPath)
++
++	if err := secureDirectory(dirPath, uid, gid); err != nil {
++		return err
++	}
++
++	if info, err := os.Lstat(absPath); err == nil {
++		if info.Mode()&os.ModeSymlink != 0 {
++			return fmt.Errorf("refusing to write through symlink %s", absPath)
++		}
++		if !info.Mode().IsRegular() {
++			return fmt.Errorf("refusing non-regular target %s", absPath)
++		}
++	} else if !os.IsNotExist(err) {
++		return fmt.Errorf("failed to inspect target %s: %v", absPath, err)
++	}
++
++	tmp, err := os.CreateTemp(dirPath, ".alp.yaml-*")
++	if err != nil {
++		return fmt.Errorf("failed to create temporary file: %v", err)
++	}
++	tmpPath := tmp.Name()
++	removeTemp := true
++	defer func() {
++		if removeTemp {
++			_ = os.Remove(tmpPath)
++		}
++	}()
++
++	if err := tmp.Chmod(mode); err != nil {
++		_ = tmp.Close()
++		return fmt.Errorf("failed to set mode on temporary file: %v", err)
++	}
++	if err := chownIfNeeded(tmpPath, uid, gid); err != nil {
++		_ = tmp.Close()
++		return fmt.Errorf("failed to set ownership on temporary file: %v", err)
++	}
++	if _, err := io.WriteString(tmp, fileContent); err != nil {
++		_ = tmp.Close()
++		return fmt.Errorf("failed to write temporary file: %v", err)
++	}
++	if err := tmp.Sync(); err != nil {
++		_ = tmp.Close()
++		return fmt.Errorf("failed to sync temporary file: %v", err)
++	}
++	if err := tmp.Close(); err != nil {
++		return fmt.Errorf("failed to close temporary file: %v", err)
++	}
++	if err := os.Rename(tmpPath, absPath); err != nil {
++		return fmt.Errorf("failed to replace %s atomically: %v", absPath, err)
++	}
++	removeTemp = false
++
++	dir, err := os.Open(dirPath)
++	if err == nil {
++		_ = dir.Sync()
++		_ = dir.Close()
++	}
++
++	return nil
++}
++
++func secureDirectory(dirPath string, uid int, gid int) error {
++	info, err := os.Lstat(dirPath)
++	if err != nil {
++		if !os.IsNotExist(err) {
++			return fmt.Errorf("failed to inspect directory %s: %v", dirPath, err)
++		}
++		if err := os.MkdirAll(dirPath, 0750); err != nil {
++			return fmt.Errorf("failed to create directory %s: %v", dirPath, err)
++		}
++		info, err = os.Lstat(dirPath)
++		if err != nil {
++			return fmt.Errorf("failed to inspect created directory %s: %v", dirPath, err)
++		}
++	}
++	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
++		return fmt.Errorf("refusing unsafe directory %s", dirPath)
++	}
++	if err := chownIfNeeded(dirPath, uid, gid); err != nil {
++		return fmt.Errorf("failed to set ownership on directory %s: %v", dirPath, err)
++	}
++	if err := os.Chmod(dirPath, 0750); err != nil {
++		return fmt.Errorf("failed to set mode on directory %s: %v", dirPath, err)
++	}
++	return nil
++}
++
++func chownIfNeeded(path string, uid int, gid int) error {
++	info, err := os.Stat(path)
++	if err != nil {
++		return err
++	}
++	stat, ok := info.Sys().(*syscall.Stat_t)
++	if !ok {
++		return os.Chown(path, uid, gid)
++	}
++	if int(stat.Uid) == uid && int(stat.Gid) == gid {
++		return nil
++	}
++	return os.Chown(path, uid, gid)
+ }
+\ No newline at end of file
+diff --git a/linux/filepath/filepath_test.go b/linux/filepath/filepath_test.go
+new file mode 100644
+--- /dev/null
++++ b/linux/filepath/filepath_test.go
+@@ -0,0 +1,96 @@
++package filepath
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestSecureCreateFileWithPathSetsModeAndOwnership(t *testing.T) {
++	dir := filepath.Join(t.TempDir(), "etc", "alp")
++	path := filepath.Join(dir, "alp.yaml")
++	uid, gid := os.Getuid(), os.Getgid()
++
++	if err := SecureCreateFileWithPath(path, "key: test\n", 0640, uid, gid); err != nil {
++		t.Fatal(err)
++	}
++
++	dirInfo, err := os.Stat(dir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if got := dirInfo.Mode().Perm(); got != 0750 {
++		t.Fatalf("directory mode = %04o, want 0750", got)
++	}
++
++	info, err := os.Stat(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if got := info.Mode().Perm(); got != 0640 {
++		t.Fatalf("config mode = %04o, want 0640", got)
++	}
++	content, err := os.ReadFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if string(content) != "key: test\n" {
++		t.Fatalf("unexpected config content: %q", content)
++	}
++}
++
++func TestSecureCreateFileWithPathRefusesSymlink(t *testing.T) {
++	root := t.TempDir()
++	target := filepath.Join(root, "target.yaml")
++	if err := os.WriteFile(target, []byte("do not touch\n"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	link := filepath.Join(root, "alp.yaml")
++	if err := os.Symlink(target, link); err != nil {
++		t.Fatal(err)
++	}
++
++	uid, gid := os.Getuid(), os.Getgid()
++	err := SecureCreateFileWithPath(link, "attacker\n", 0640, uid, gid)
++	if err == nil {
++		t.Fatal("expected symlink target to be refused")
++	}
++
++	content, err := os.ReadFile(target)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if string(content) != "do not touch\n" {
++		t.Fatalf("symlink target was modified: %q", content)
++	}
++}
++
++func TestSecureCreateFileWithPathReplacesAtomically(t *testing.T) {
++	dir := t.TempDir()
++	path := filepath.Join(dir, "alp.yaml")
++	uid, gid := os.Getuid(), os.Getgid()
++
++	if err := SecureCreateFileWithPath(path, "first\n", 0640, uid, gid); err != nil {
++		t.Fatal(err)
++	}
++	if err := SecureCreateFileWithPath(path, "second\n", 0640, uid, gid); err != nil {
++		t.Fatal(err)
++	}
++
++	content, err := os.ReadFile(path)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if string(content) != "second\n" {
++		t.Fatalf("unexpected config content: %q", content)
++	}
++	entries, err := os.ReadDir(dir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, entry := range entries {
++		if entry.Name() != "alp.yaml" {
++			t.Fatalf("temporary file was left behind: %s", entry.Name())
++		}
++	}
++}
+diff --git a/linux/main_init_test.go b/linux/main_init_test.go
+--- a/linux/main_init_test.go
++++ b/linux/main_init_test.go
+@@ -18,10 +18,11 @@
+ 
+ import (
+ 	"fmt"
++	mycmd "github.com/gernotfeichter/alp/cmd"
++	"os"
+ 	"os/exec"
+ 	"testing"
+ 	"time"
+-	mycmd "github.com/gernotfeichter/alp/cmd"
+ 
+ 	"github.com/magiconair/properties/assert"
+ 	log "github.com/sirupsen/logrus"
+@@ -29,6 +30,10 @@
+ 
+ // test the alp init command
+ func Test_main_init(t *testing.T) {
++	if os.Geteuid() != 0 || os.Getuid() != 0 {
++		t.Skip("alp init requires real root; skipping privileged integration test")
++	}
++
+ 	// given
+ 	filePath := fmt.Sprintf("/tmp/common-auth-pathed-%s", time.Now())
+ 	cmd := exec.Command("cp", "test/resources/common-auth-before-patch", filePath)
+@@ -44,7 +49,7 @@
+ 	if err != nil {
+ 		log.Fatalf("Could not run init command: %s %s", output, err)
+ 	}
+-	
++
+ 	// then
+ 	// check backup file
+ 	backupFile := filePath + mycmd.BackupSuffix

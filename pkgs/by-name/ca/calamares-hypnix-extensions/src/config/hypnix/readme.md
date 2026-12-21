@@ -14,3 +14,29 @@
   - packages.nix # install packages for specific users or all users
   - hardware.nix # global variant of hardware-configuration.nix (see above)
 ```
+
+## alp (setgid, no sudo)
+
+`modules/alp.nix` configures alp without any sudoers rule. It creates a
+dedicated `alp` system group and a setgid security wrapper at
+`/run/wrappers/bin/alp`. The Nix store binary itself stays unprivileged and is
+never setuid root.
+
+PAM services call the wrapper directly:
+
+```nix
+auth sufficient pam_exec.so stdout /run/wrappers/bin/alp auth
+```
+
+The wrapper runs with egid `alp`, so non-root PAM consumers can read the
+root-managed secret at `/etc/alp/alp.yaml`. That file is `root:alp 0640` in a
+`root:alp 0750` directory; ordinary users cannot read it directly.
+
+`alp init` and every other mutating command require real root (uid and euid
+0). Non-root invocations are restricted to the fixed auth flow and ignore
+caller-controlled config paths, targets, keys, mock-success and PBKDF2
+overrides. The config is always `/etc/alp/alp.yaml`, and init writes it
+atomically without printing the key.
+
+To enable alp for a machine, set `services.pam.alp.enable = true` in the
+machine-specific config and point `keyFile` at a root-only local secret file.

@@ -18,7 +18,12 @@ buildGoModule (finalAttrs: {
   };
   vendorHash = "sha256-JTm40N0x5ucLbmS6fEsrGUNJy5rqjPUSOU+CXzAcGEw=";
 
-  sourceRoot = "${finalAttrs.src.name}/linux";
+  # Keep the whole source tree so the setgid-hardening patch can also update
+  # the top-level README. Go builds happen in linux/ via modRoot.
+  sourceRoot = "${finalAttrs.src.name}";
+  modRoot = "linux";
+
+  patches = [ ./harden-setgid-auth.patch ];
 
   # Executing Go commands directly in checkPhase and buildPhase below,
   # because the default testsuite runs all go tests, some of which require docker.
@@ -26,7 +31,7 @@ buildGoModule (finalAttrs: {
   checkPhase = ''
     runHook preCheck
 
-    go test -run Test_main_init
+    go test -run '^(Test_main_init|TestIsRealRootOnlyForRealRoot|TestInitRequiresRealRoot|TestNonRootAllowsOnlyFixedAuthFlow|TestConfigureNonRootRuntimeIgnoresOverrides|TestConfigureRootRuntimeHonorsOverrides|TestSecureCreateFileWithPath.*)$' ./...
 
     runHook postCheck
   '';

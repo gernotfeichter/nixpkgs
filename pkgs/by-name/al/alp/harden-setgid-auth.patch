@@ -379,7 +379,7 @@ diff --git a/linux/cmd/root.go b/linux/cmd/root.go
  	Run: func(_ *cobra.Command, _ []string) {
  		log.Fatal("You invoked alp without a sub-command like auth or init, this has no use! The root cmd is only used internally to handle persistent flags")
  	},
-@@ -55,20 +114,60 @@
+@@ -55,20 +114,81 @@
  	// Here you will define your flags and configuration settings.
  	// Cobra supports persistent flags, which, if defined here,
  	// will be global for your application.
@@ -409,12 +409,13 @@ diff --git a/linux/cmd/root.go b/linux/cmd/root.go
 +	viper.SetConfigFile(configPath)
  	if err := viper.ReadInConfig(); err == nil {
 -		log.Tracef("Using config file: %s", viper.ConfigFileUsed())
-+		log.Infof("running as real root: env/CLI overrides honored; using config file %s", viper.ConfigFileUsed())
- 	} else {
--		log.Warnf("Could not read config file '%s': %s", cfgFile, err)
++		applyLogLevel()
++		log.Debugf("running as real root: env/CLI overrides honored; using config file %s", viper.ConfigFileUsed())
++	} else {
++		applyLogLevel()
 +		log.Warnf("running as real root: could not read config file '%s': %s", configPath, err)
- 	}
- }
++	}
++}
 +
 +func configureNonRootRuntime(configPath string) {
 +	// Reset removes flag bindings, explicit overrides and AutomaticEnv state,
@@ -422,11 +423,7 @@ diff --git a/linux/cmd/root.go b/linux/cmd/root.go
 +	// root-managed canonical config.
 +	viper.Reset()
 +	viper.SetConfigFile(configPath)
-+	if err := viper.ReadInConfig(); err == nil {
-+		log.Infof("running as non-real-root/setgid context: env/CLI overrides ignored; using canonical config %s", viper.ConfigFileUsed())
-+	} else {
-+		log.Warnf("running as non-real-root/setgid context: env/CLI overrides ignored; could not read canonical config %s: %s", configPath, err)
-+	}
++	configReadErr := viper.ReadInConfig()
 +
 +	// Re-establish compiled-in safe defaults. Values from the canonical config
 +	// still take precedence over defaults, but never over an explicit Set.
@@ -445,7 +442,31 @@ diff --git a/linux/cmd/root.go b/linux/cmd/root.go
 +	// init/pamConfigFile is unreachable for non-root callers, but clearing the
 +	// key documents that no caller-supplied PAM target can survive this path.
 +	viper.Set("pamConfigFile", []string{})
++	applyLogLevel()
++
++	if configReadErr == nil {
++		log.Debugf("running as non-real-root/setgid context: env/CLI overrides ignored; using canonical config %s", viper.ConfigFileUsed())
+ 	} else {
+-		log.Warnf("Could not read config file '%s': %s", cfgFile, err)
++		log.Warnf("running as non-real-root/setgid context: env/CLI overrides ignored; could not read canonical config %s: %s", configPath, configReadErr)
++	}
 +}
++
++func applyLogLevel() {
++	// Match the formatter used by ini.Init so early config messages look the
++	// same as regular command output.
++	log.SetFormatter(&log.TextFormatter{
++		ForceColors:      true,
++		DisableTimestamp: true,
++	})
++	log.SetOutput(os.Stdout)
++	level, err := log.ParseLevel(viper.GetString("level"))
++	if err != nil {
++		log.Warnf("invalid log level %q, using info", viper.GetString("level"))
++		level = log.InfoLevel
+ 	}
++	log.SetLevel(level)
+ }
 diff --git a/linux/cmd/security_test.go b/linux/cmd/security_test.go
 new file mode 100644
 --- /dev/null
